@@ -9,8 +9,9 @@ import {
   armsFromMask, TOFU_INDEX,
 } from './cp437.js';
 
-export const CELL_W = 12;
-export const CELL_H = 20;
+import { metalGlyph } from './metal.js';
+import { CELL_W, CELL_H } from './cellmetrics.js';
+export { CELL_W, CELL_H };
 export const FONT = { CODE: 0, CODE_BOLD: 1, METAL: 2, METAL_BOLD: 3 };
 export const FONT_NAMES = ['code', 'code-bold', 'metal', 'metal-bold'];
 export const FONT_COUNT = 4;
@@ -271,6 +272,10 @@ export function rasterizeGlyph(idx, font) {
   if (special) return special;
   const metal = font === FONT.METAL || font === FONT.METAL_BOLD;
   const bold = font === FONT.CODE_BOLD || font === FONT.METAL_BOLD;
+  if (metal) {
+    const mg = metalGlyph(ch);
+    if (mg) return bold ? dilate(mg, true) : mg;
+  }
   const bm = glyphBitmap(metal ? metalSource(ch) : ch);
   if (!bm) return idx < 256 && idx >= 0x20 ? drawTofu() : newCell();
   return metal ? paintMetal(bm, bold) : paintCode(bm, bold);

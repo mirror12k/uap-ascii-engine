@@ -6,6 +6,7 @@ import { CELL_W, CELL_H } from './font/atlas.js';
 import { Element } from './ui/Element.js';
 import { Rect } from './ui/Rect.js';
 import { UIEvent } from './ui/events.js';
+import { clipboard } from './ui/clipboard.js';
 
 /**
  * The text-mode screen: a UAP Entity that owns the WebGL renderer, the element tree (`root`) and input routing.
@@ -39,6 +40,10 @@ export class AsciiScreen extends Entity {
     this.focused = null;
     this._pressed = null;
     this.mouse = { x: -1, y: -1, fx: 0, fy: 0 };
+    this._lastDown = null;
+    this._clickCount = 0;
+    /** Clock in ms used for double/triple-click detection (replaceable in tests). */
+    this.now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
 
     this.root = new Element({ x: 0, y: 0, w: 0, h: 0 });
     this.root._screen = this;
@@ -89,8 +94,11 @@ export class AsciiScreen extends Entity {
     this.root.w = cols; this.root.h = rows;
     this.renderer.setView({ cols, rows, originX: this.origin.x, originY: this.origin.y, scale, width: W, height: H });
     this._dirty = true;
+    this._notifyResize();
     this._emit('resize', { cols, rows, scale, changed });
   }
+
+  _notifyResize() { for (const el of this.root.descendants()) el.onScreenResize(); }
 
   /** Force a grid size (headless/tests). */
   setGrid(cols, rows) {
@@ -98,6 +106,7 @@ export class AsciiScreen extends Entity {
     this.surface.resize(cols, rows);
     this.root.w = cols; this.root.h = rows;
     this._dirty = true;
+    this._notifyResize();
     this._emit('resize', { cols, rows, scale: this.scale, changed: true });
   }
 
@@ -158,7 +167,11 @@ export class AsciiScreen extends Entity {
     const old = this.focused;
     this.focused = el || null;
     if (old) { old.focused = false; old.fire('blur', new UIEvent('blur', { target: old })); }
-    if (el) { el.focused = true; el.fire('focus', new UIEvent('focus', { target: el })); }
+    if (el) {
+      for (let p = el; p; p = p.parent) if (p.raiseOnClick) p.bringToFront(); // keyboard focus raises the owning window too
+      el.focused = true;
+      el.fire('focus', new UIEvent('focus', { target: el }));
+    }
     this._dirty = true;
   }
   focusNext(dir = 1) {
@@ -222,20 +235,26 @@ export class AsciiScreen extends Entity {
     this.pointerMove(cx, cy, extra);
     const target = this.mouse.inside ? this.hitTest(cx, cy) : null;
     this._pressed = target;
+    const t = this.now(), ld = this._lastDown;
+    this._clickCount = ld && ld.target === target && ld.x === cx && ld.y === cy && t - ld.t < 450 ? (this._clickCount % 3) + 1 : 1;
+    this._lastDown = { x: cx, y: cy, t, target };
     let f = target;
     while (f && !(f.focusable && f.enabled)) f = f.parent;
     this.focus(f);
-    if (target) target.dispatch('mousedown', new UIEvent('mousedown', { target, x: cx, y: cy, button: 0, ...extra }));
+    if (target) target.dispatch('mousedown', new UIEvent('mousedown', { target, x: cx, y: cy, button: 0, detail: this._clickCount, ...extra }));
     return target;
   }
   pointerUp(cx, cy, extra = {}) {
     const pressed = this._pressed;
     this._pressed = null;
     if (!pressed) return null;
-    const props = { target: pressed, x: cx, y: cy, button: 0, ...extra };
+    const props = { target: pressed, x: cx, y: cy, button: 0, detail: this._clickCount, ...extra };
     pressed.dispatch('mouseup', new UIEvent('mouseup', props));
     const inside = cx >= 0 && cy >= 0 && cx < this.cols && cy < this.rows;
-    if (inside && this.hitTest(cx, cy) === pressed) pressed.dispatch('click', new UIEvent('click', { ...props }));
+    if (inside && this.hitTest(cx, cy) === pressed) {
+      pressed.dispatch('click', new UIEvent('click', { ...props }));
+      if (this._clickCount === 2) pressed.dispatch('dblclick', new UIEvent('dblclick', { ...props }));
+    }
     return pressed;
   }
   /** Convenience: press + release at a cell. */
@@ -295,10 +314,19 @@ export class AsciiScreen extends Entity {
       const ev = this.wheel(c.x, c.y, lines, mods(e));
       if (ev && ev.defaultPrevented) e.preventDefault();
     }, { passive: false });
-    on(window, 'keydown', (e) => { if (this.keyDown(e.key, { code: e.code, ...mods(e) })) e.preventDefault(); });
+    on(window, 'keydown', (e) => {
+      if (this.keyDown(e.key, { code: e.code, native: true, ...mods(e) })) { e.preventDefault(); return; }
+      // Ctrl/Cmd+V on a text widget waits for the browser's 'paste' event; if none arrives, use the in-app clipboard
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && this.focused && this.focused.model) {
+        clearTimeout(this._pasteTimer);
+        this._pasteTimer = setTimeout(() => { this._pasteTimer = null; this.paste(clipboard.text); }, 60);
+      }
+    });
     on(window, 'keyup', (e) => this.keyUp(e.key, { code: e.code, ...mods(e) }));
     on(window, 'paste', (e) => {
-      const text = e.clipboardData && e.clipboardData.getData('text');
+      clearTimeout(this._pasteTimer); this._pasteTimer = null;
+      // an empty system clipboard (denied permission, copy made in-app) falls back to the in-app clipboard
+      const text = (e.clipboardData && e.clipboardData.getData('text')) || clipboard.text;
       if (this.paste(text)) e.preventDefault();
     });
   }

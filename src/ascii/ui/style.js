@@ -25,3 +25,29 @@ export function makeStyle(o = {}, theme) {
     fx: typeof o.fx === 'string' ? effectId(o.fx) : (o.fx || 0), fxParam: o.fxParam || 0,
   });
 }
+
+/**
+ * Apply a partial style description (`{fg, bg, bold, italic, font, underline, strike, invert, shadow, fx, fxParam}`,
+ * the same vocabulary as markdown `{...}` spans) on top of an existing Style. Unspecified parts are kept.
+ */
+export function overlayStyle(base, o, theme) {
+  const st = new Style(base);
+  if (o.fg !== undefined) st.fg = theme.color(o.fg, st.fg);
+  if (o.bg !== undefined) st.bg = theme.color(o.bg, st.bg);
+  if (o.font !== undefined) {
+    st.font = typeof o.font === 'number' ? o.font : Math.max(0, FONT_NAMES.indexOf(o.font));
+  } else if (o.bold !== undefined || o.italic !== undefined) {
+    const bold = o.bold !== undefined ? o.bold : !!(st.font & 1);
+    const italic = o.italic !== undefined ? o.italic : !!(st.font & 2);
+    st.font = (italic ? 2 : 0) + (bold ? 1 : 0);
+  }
+  const flag = (v, bit) => { if (v !== undefined) st.flags = v ? (st.flags | bit) : (st.flags & ~bit); };
+  flag(o.underline, FLAG.UNDERLINE); flag(o.strike, FLAG.STRIKE); flag(o.invert, FLAG.INVERT);
+  if (o.shadow !== undefined) {
+    st.shadow = o.shadow ? (o.shadow === true ? theme.color('shadow') : theme.color(o.shadow)) : 0;
+    if (o.shadowDx !== undefined) { st.shadowDx = o.shadowDx; st.shadowDy = o.shadowDy ?? o.shadowDx; }
+  }
+  if (o.fx !== undefined) st.fx = typeof o.fx === 'string' ? effectId(o.fx) : o.fx;
+  if (o.fxParam !== undefined) st.fxParam = o.fxParam;
+  return st;
+}

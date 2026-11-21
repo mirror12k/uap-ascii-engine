@@ -16,7 +16,14 @@ export class Button extends Box {
     this.labelFont = o.labelFont ?? 'code-bold';
     this.hoverBg = o.hoverBg; this.downBg = o.downBg; this.hoverBorder = o.hoverBorder; this.hoverFg = o.hoverFg;
     this.disabledFg = o.disabledFg;
+    /** toggle: true makes it a two-state button (`pressed`, 'change' event). `clicks` counts every click. */
+    this.toggle = !!o.toggle;
+    this._pressed = !!o.pressed;
+    this.clicks = 0;
   }
+  get bindDefault() { return this.toggle ? { prop: 'pressed', event: 'change' } : { prop: 'label', event: null }; }
+  get pressed() { return this._pressed; }
+  set pressed(v) { v = !!v; if (v !== this._pressed) { this._pressed = v; this.invalidate(); } }
   get label() { return this._label; }
   set label(v) { v = String(v); if (v !== this._label) { this._label = v; this.invalidate(); } }
 
@@ -26,14 +33,14 @@ export class Button extends Box {
   bgColor() {
     const t = this.theme;
     if (!this.enabled) return t.color(this._bg ?? 'buttonBg');
-    if (this.down) return t.color(this.downBg ?? 'buttonDown');
+    if (this.down || this._pressed) return t.color(this.downBg ?? 'buttonDown');
     if (this.hovered) return t.color(this.hoverBg ?? 'buttonHover');
     return t.color(this._bg ?? 'buttonBg');
   }
   borderColorResolved() {
     const t = this.theme;
     if (!this.enabled) return t.color('disabled');
-    if (this.hovered || this.focused || this.down) return t.color(this.hoverBorder ?? 'borderHot');
+    if (this.hovered || this.focused || this.down || this._pressed) return t.color(this.hoverBorder ?? 'borderHot');
     return t.color(this._borderColor ?? 'border');
   }
   fgColor() {
@@ -53,8 +60,15 @@ export class Button extends Box {
   }
 
   handle(type, ev) {
+    super.handle(type, ev);
     if (!this.enabled) return;
     switch (type) {
+      case 'click':
+        if (ev.target === this && (ev.button ?? 0) === 0) {
+          this.clicks++;
+          if (this.toggle) { this._pressed = !this._pressed; this.invalidate(); this.emit('change', { pressed: this._pressed }); }
+        }
+        break;
       case 'mouseenter': this.hovered = true; this.invalidate(); break;
       case 'mouseleave': this.hovered = false; this.down = false; this.invalidate(); break;
       case 'mousedown': if (ev.button === 0) { this.down = true; this.invalidate(); } break;

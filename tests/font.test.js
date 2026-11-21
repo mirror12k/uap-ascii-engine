@@ -137,3 +137,45 @@ runner.test('accented latin letters are composed (é differs from e, keeps body)
 runner.test('every printable ASCII char has ink in the code font', () => {
   for (let c = 33; c < 127; c++) assert(ink(rasterizeGlyph(c, FONT.CODE)) > 0, `char ${c} ${String.fromCharCode(c)}`);
 });
+
+// ------------------------------------------------------------------ the dedicated metal design
+runner.test('metal: * is a tiny x of exactly five pixels, + a five-pixel plus', () => {
+  assertEqual(ink(rasterizeGlyph(glyphIndex('*'), FONT.METAL)), 5);
+  assertEqual(ink(rasterizeGlyph(glyphIndex('+'), FONT.METAL)), 5);
+  const star = rasterizeGlyph(glyphIndex('*'), FONT.METAL);
+  assertEqual(at(star, 6, 7), 1); // centre of the x
+  assertEqual(at(star, 5, 6), 1); assertEqual(at(star, 7, 8), 1);
+});
+
+runner.test('metal: A is a diagonal plus a vertical stem (no symmetrical left stem)', () => {
+  const A = rasterizeGlyph(glyphIndex('A'), FONT.METAL);
+  assertEqual(at(A, 9, 14), 1);  // right stem reaches the baseline area
+  assertEqual(at(A, 9, 3), 1);   // ... and the top
+  assertEqual(at(A, 1, 15), 1);  // diagonal starts bottom-left
+  assertEqual(at(A, 1, 5), 0);   // but there is no left stem higher up
+});
+
+runner.test('metal glyphs are designed, not derived: they differ from the scaled code glyphs', () => {
+  for (const ch of ['A', 'E', 'O', 'S', '2', '7', 'W']) {
+    assert(rasterizeGlyph(glyphIndex(ch), FONT.METAL).join('') !== rasterizeGlyph(glyphIndex(ch), FONT.CODE).join(''), ch);
+  }
+  // all printable ASCII has a metal design with ink
+  for (let c = 33; c < 127; c++) assert(ink(rasterizeGlyph(c, FONT.METAL)) >= 4, 'metal char ' + String.fromCharCode(c));
+});
+
+runner.test('metal: stays inside its cell, keeps the code face baseline, and accents sit above the capitals', () => {
+  for (const ch of ['H', 'W', 'Q', 'É', '_', '$']) {
+    const g = rasterizeGlyph(glyphIndex(ch), FONT.METAL);
+    assertEqual(g.length, CELL_W * CELL_H);
+  }
+  const H = rasterizeGlyph(glyphIndex('H'), FONT.METAL), h = rasterizeGlyph(glyphIndex('H'), FONT.CODE);
+  const top = (px) => px.findIndex((v) => v) / CELL_W | 0;
+  assertEqual(top(H), top(h));
+  const E = rasterizeGlyph(glyphIndex('É'), FONT.METAL);
+  let rowsAbove = 0; for (let x = 0; x < CELL_W; x++) rowsAbove += at(E, x, 0) + at(E, x, 1);
+  assert(rowsAbove > 0, 'acute accent above the capital');
+});
+
+runner.test('metal-bold is heavier than metal', () => {
+  for (const ch of ['A', 'M', '8']) assert(ink(rasterizeGlyph(glyphIndex(ch), FONT.METAL_BOLD)) > ink(rasterizeGlyph(glyphIndex(ch), FONT.METAL)));
+});

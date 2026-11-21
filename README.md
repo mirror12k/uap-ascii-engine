@@ -13,7 +13,7 @@ cap-dropped, non-root container (same scheme as the upstream engine's `docker/ru
 
 ```bash
 docker/run npm install            # installs uap-game-engine (pinned commit tarball)
-docker/run npm test               # 96 node unit tests (fonts, colour, surface, markdown, UI + input)
+docker/run npm test               # 139 node unit tests (fonts, colour, surface, markdown, UI, editing, windows, state)
 docker/run npm run build          # dist/index.html (demo), dist/testbed.html, dist/uap-ascii-engine.js
 docker/run npm run test:browser   # headless Chrome + software WebGL2: GPU pixels vs CPU model, real DOM input, screenshots
 docker/run npm run server         # then open http://localhost:8080/dist/index.html
@@ -60,7 +60,7 @@ One atlas, four faces, 12×20 px cells, generated from pixel data in code (`src/
 |---|---|
 | `code` | the programming face – clean 5×7 pixel caps/lowercase with real descenders, built for long reading |
 | `code-bold` | same glyphs, a thicker cut (markdown `**bold**`) |
-| `metal` | the dead-planet presentation face: capitals only, cut corners, shaded in the fragment shader as an embossed steel plate with a frost speckle (markdown `*italic*`) |
+| `metal` | the dead-planet presentation face (markdown `*italic*`), **designed on its own** (`font/metal.js`): capitals only, 1px-pixel strokes made of verticals, horizontals and straight diagonals with 45° cut corners – `A` is a diagonal plus a vertical stem, `*` a tiny five-pixel x, `+` a five-pixel plus. The fragment shader finishes it as an embossed steel plate with a frost speckle |
 | `metal-bold` | heavier plates (`***both***`) |
 
 Glyph slots: CP437 (so `é ñ ß π ≤ ░▒▓█ ☺ ♥ ...` work), an extras page (rounded corners, eighth blocks, quadrants, shapes), and
@@ -77,10 +77,47 @@ All positions/sizes are in cells, relative to the parent's content rect; `z` ord
 | `Group` | `layout: 'row'\|'column'\|'free'`; children share borders and merge junctions, nested groups merge across each other (grids). Children size by fixed `w`/`h`, `flex: n`, or `sizes: [...]` |
 | `Canvas` | persistent grid of characters with per-cell style: `set, text, fill, line, hline, vline, box` (line glyphs merge into junctions); `canvas.surface.put` + `touch()` for fast animation |
 | `Button` | a Box with a label, hover/pressed/focus/disabled states; Enter/Space when focused; `click` event |
-| `TextInput` | single line: caret, scroll, `placeholder`, `password`, `maxLength`, `filter`, paste; `input` / `change` / `submit` events |
-| `TextArea` | multi-line: arrows, Home/End, PageUp/Down, Enter (auto-indent), Tab, paste, wheel + click, scrollbar, `lineNumbers`, `readOnly` |
+| `TextInput` | single line: `placeholder`, `password`, `maxLength`, `filter`; `input` / `change` / `submit` / `select` events; everything in *Text editing* below |
+| `TextArea` | multi-line: auto-indent, Tab, wheel, scrollbar, `lineNumbers`, `readOnly`; same editing + colouring as `TextInput` |
 | `MarkdownBox` / `MarkdownText` | markdown in a box (bordered) / borderless; `autoHeight`, scrolling, `link` event, `append()` |
 | `Element` | base class – subclass it for your own widgets (`paint(surface)`, `handle(type, ev)`) |
+
+### Windows (draggable, layered)
+
+`new Box({ title, draggable: true, shadow: true, z: 100 })` makes a window: drag it by the title bar (`draggable: { handle: 'all' }` for the whole box).
+By default it **cannot leave the screen** (`keepInside: true`, re-applied when the browser is resized, so a title bar can never be lost; `clampToParent(true)` clamps programmatically).
+The window you pressed last – or whose child got keyboard focus – comes to the front (`raiseOnClick`, also usable without dragging; `el.bringToFront()`).
+Clicks carry `ev.detail` (1/2/3) and a `dblclick` event is emitted.
+
+### State (React-like)
+
+```js
+const name = createState('');            // also: useState(0) -> [state, setter], computed(fn, deps), state.map(fn)
+input.bind(name);                        // TextInput/TextArea: two-way on `value`
+area.bind(doc);
+button.bind(label);                      // Button: one-way on `label`
+toggle.bind(dark);                       // Button({ toggle: true }): two-way on `pressed` ('change' event)
+count.update((n) => n + 1);              // e.g. inside button.on('click', ...); button.clicks counts clicks too
+label.watch(name, (v) => label.text = `hi ${v}`);   // run on change; destroy() unsubscribes
+el.bind(state, 'enabled', { to: (busy) => !busy });   // any property, optional converters
+```
+
+### Text editing & colouring (TextInput and TextArea)
+
+* **Selection**: Shift+arrows, mouse drag, Shift+click, double-click = word, triple-click = line, `Ctrl/Cmd+A`.
+* **Clipboard**: `Ctrl/Cmd+C/X/V` (system clipboard when the browser allows it, always an in-app one).
+* **Words**: `Option/Alt` (or Ctrl) + Left/Right jumps words, + Backspace/Delete deletes words, `Ctrl+D` selects the word, again = next occurrence.
+* **Cmd+arrows**: Up/Down = start/end of the document, Left/Right = start/end of the line (Shift extends; `Cmd+Backspace` deletes to line start).
+* API: `selectedText`, `selection`, `select(r0,c0,r1,c1)`, `setCursor`, `selectAll`, `insertText`, `copy/cut/paste`; events `input`, `change`, `select`.
+* **Colour control** – the same style vocabulary as markdown `{…}` spans (`fg bg bold italic underline strike shadow fx font`):
+
+```js
+area.highlight = (line, row, ctx) => [{ start: 0, end: 3, fg: 'accent', bold: true }, { start: 8, end: 12, fg: 'ok' }];   // syntax highlighting
+const id = area.addMark({ row: 3, start: 4, end: 9, underline: true, fg: 'danger', fx: 'wave' });                     // lint warnings
+area.markRange(2, 0, 4, 10, { bg: '#4a3000' }); area.removeMark(id); area.clearMarks(); area.refresh();
+```
+
+The selection is painted over the colours. `highlight` runs for visible rows only, on every repaint.
 
 Focus: click or `Tab`/`Shift+Tab`. The screen also exposes `pointerMove/pointerDown/click/wheel/keyDown/type/paste`, used by the DOM
 listeners – and by `headless: true` screens in the tests.
@@ -140,5 +177,5 @@ src/ascii/core/    Surface (cell grid), colour, theme  src/ascii/ui/        elem
 demo/              showcase app                        tests/               node tests + browser testbed
 ```
 
-See [`PLAN.md`](PLAN.md) for the design notes. Not implemented: markdown tables/images, text selection/clipboard copy in inputs,
-IME composition, soft-wrap in `TextArea`, proportional fonts.
+See [`PLAN.md`](PLAN.md) for the design notes. Not implemented: markdown tables/images,
+IME composition, undo/redo, soft-wrap in `TextArea`, proportional fonts.

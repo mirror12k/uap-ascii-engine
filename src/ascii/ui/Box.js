@@ -43,6 +43,43 @@ export class Box extends Element {
     this._fillChar = o.fillChar ?? ' ';
     this._padding = o.padding ?? 0;
     this.mergeBorder = false; // set by Group: border glyphs are drawn by the group instead
+    // Window behaviour. draggable: true | { handle: 'title'|'all', keepInside: true, raise: true }
+    const d = o.draggable;
+    this.draggable = d ? { handle: 'title', keepInside: true, ...(d === true ? {} : d) } : null;
+    /** Move above its siblings whenever the user presses inside it (or focuses something inside it). */
+    this.raiseOnClick = o.raiseOnClick ?? (this.draggable ? this.draggable.raise !== false : false);
+    this._grab = null;
+  }
+
+  /** Top-left of the parent's content area in screen cells (the origin of this box's x/y). */
+  _parentOrigin() {
+    const p = this.parent;
+    if (!p) return { x: 0, y: 0 };
+    const a = p.absolutePosition(), c = p.contentRect();
+    return { x: a.x + c.x, y: a.y + c.y };
+  }
+
+  /** Keep the whole box inside its parent's content area (no-op unless draggable.keepInside). */
+  clampToParent(force = false) {
+    const p = this.parent;
+    if (!p || !(force || (this.draggable && this.draggable.keepInside))) return this;
+    const c = p.contentRect();
+    return this.moveTo(Math.max(0, Math.min(this.x, c.w - this.w)), Math.max(0, Math.min(this.y, c.h - this.h)));
+  }
+  onScreenResize() { if (this.draggable) this.clampToParent(); }
+
+  handle(type, ev) {
+    if (type === 'mousedown' && ev.button === 0 && this.raiseOnClick) this.bringToFront();
+    const d = this.draggable;
+    if (!d) return;
+    if (type === 'mousedown' && ev.button === 0 && ev.target === this && (d.handle === 'all' || !this.borderWidth || ev.localY === 0)) {
+      const o = this._parentOrigin();
+      this._grab = { dx: ev.x - o.x - this.x, dy: ev.y - o.y - this.y };
+    } else if (type === 'mousemove' && this._grab) {
+      const o = this._parentOrigin();
+      this.moveTo(ev.x - o.x - this._grab.dx, ev.y - o.y - this._grab.dy);
+      this.clampToParent();
+    } else if (type === 'mouseup') this._grab = null;
   }
 
   get borderWidth() { return this._border === 'none' || !this._border ? 0 : 1; }

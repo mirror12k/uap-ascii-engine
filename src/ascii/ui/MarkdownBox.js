@@ -156,6 +156,7 @@ export class MarkdownBox extends Box {
   }
 
   handle(type, ev) {
+    super.handle(type, ev);
     switch (type) {
       case 'mousemove': {
         const l = this.linkAt(ev.localX, ev.localY);

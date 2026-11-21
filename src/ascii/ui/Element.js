@@ -90,13 +90,15 @@ export class Element {
     }
     return this.children;
   }
+  /** Raise above all siblings (z is only touched if a sibling sits on a higher layer, so it never grows unbounded). */
   bringToFront() {
     if (!this.parent) return this;
     let max = -Infinity;
     for (const c of this.parent.children) if (c !== this) max = Math.max(max, c._z);
-    this.z = max === -Infinity ? this._z : Math.max(this._z, max + 1);
+    if (this._z < max) this._z = max;
     this._order = ++Element._orderCounter;
     this.parent._sorted = false;
+    this.invalidateScene();
     return this;
   }
   *descendants() { for (const c of this.sortedChildren()) { yield c; yield* c.descendants(); } }
@@ -234,13 +236,42 @@ export class Element {
     return ev;
   }
 
+  // ---------------------------------------------------------------- state binding (React-like)
+  /**
+   * Bind a State (see state.js) to a property. `prop` defaults to the widget's natural one: TextInput/TextArea
+   * `value` (two-way), Button `label` (or `pressed` for toggle buttons, two-way). `{to, from}` convert between
+   * state and property; `{twoWay:false}` makes it one-way.
+   */
+  bind(state, prop, opts = {}) {
+    const def = this.bindDefault || { prop: 'value', event: null };
+    prop = prop ?? def.prop;
+    const to = opts.to || ((v) => v), from = opts.from || ((v) => v);
+    const apply = (v) => { this[prop] = to(v); };
+    apply(state.value);
+    const offs = [state.subscribe(apply)];
+    if (opts.twoWay ?? (prop === def.prop && !!def.event)) offs.push(this.on(def.event, () => state.set(from(this[prop]))));
+    (this._bindings || (this._bindings = [])).push(...offs);
+    return this;
+  }
+  /** Run `fn(value, prev)` whenever `state` changes (also once now unless {immediate:false}); cleaned up by destroy(). */
+  watch(state, fn, { immediate = true } = {}) {
+    const off = state.subscribe(fn, { immediate });
+    (this._bindings || (this._bindings = [])).push(off);
+    return this;
+  }
+  /** Assign several properties at once: `el.set({ label: 'Go', enabled: false })`. */
+  set(props) { Object.assign(this, props); return this; }
+  unbindAll() { for (const off of this._bindings || []) off(); this._bindings = []; }
+  /** Called on every element when the screen grid changes size. */
+  onScreenResize() {}
+
   focus() { const s = this.screen; if (s) s.focus(this); return this; }
   blur() { const s = this.screen; if (s && s.focused === this) s.focus(null); return this; }
 
   /** Per-frame hook (time-based visuals such as caret blink). */
   update(dt) {} // eslint-disable-line no-unused-vars
 
-  destroy() { this.removeFromParent(); }
+  destroy() { this.unbindAll(); this.removeFromParent(); }
 }
 Element._orderCounter = 0;
 

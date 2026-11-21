@@ -12,7 +12,7 @@ export class Theme {
       bg: '#080c11', panel: '#0f151c', panel2: '#151d26', fg: '#b9c8d4', dim: '#62727f', bright: '#e8f4fb',
       accent: '#5cc8ff', ice: '#a9e6ff', steel: '#8fa3b3', border: '#4f6475', borderHot: '#8fd6ff',
       link: '#6cb6ff', linkHover: '#ffffff', warn: '#ffb454', danger: '#ff5d5d', ok: '#6fdc8c',
-      codeBg: '#141c25', codeFg: '#9fd4b2', quote: '#7f93a3', selection: '#2a4a63', shadow: '#000000',
+      codeBg: '#141c25', codeFg: '#9fd4b2', quote: '#7f93a3', selection: '#35648c', shadow: '#000000',
       caret: '#e8f4fb', placeholder: '#4d5b66', buttonBg: '#16212b', buttonHover: '#1f3345', buttonDown: '#2b4d68',
       disabled: '#46535e',
       ...overrides.colors,
