@@ -1,0 +1,18 @@
+{
+  "name": "uap-ascii-engine",
+  "version": "0.1.0",
+  "description": "Extended-ASCII 2D interface engine for the UAP game engine (WebGL2 shader-rendered text UI)",
+  "type": "module",
+  "main": "src/index.js",
+  "scripts": {
+    "build": "node scripts/build.js",
+    "test": "node scripts/test.js",
+    "test:browser": "node scripts/test-browser.js",
+    "test:all": "npm test && npm run build && npm run test:browser",
+    "server": "python3 -m http.server 8080"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "uap-game-engine": "https://codeload.github.com/mirror12k/uap-game-engine/tar.gz/b991f4090f05623c6fb6951a3ecb4bf00b15a9eb"
+  }
+}
