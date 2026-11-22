@@ -43,6 +43,7 @@ export class Button extends Box {
     if (this.hovered || this.focused || this.down || this._pressed) return t.color(this.hoverBorder ?? 'borderHot');
     return t.color(this._borderColor ?? 'border');
   }
+  borderHot() { return this.enabled && !!(this.hovered || this.focused || this.down || this._pressed); }
   fgColor() {
     const t = this.theme;
     if (!this.enabled) return t.color(this.disabledFg ?? 'disabled');

@@ -116,6 +116,23 @@ runner.test('Group: adjacent boxes share borders with proper junctions', () => {
   assertEqual(r[4].slice(0, 21), '└─────────┴─────────┘');
 });
 
+runner.test('Group: a hovered button keeps its highlighted edges next to buttons right of / below it', () => {
+  const s = headless(30, 12);
+  const g = s.add(new Group({ x: 0, y: 0, w: 15, h: 9, layout: 'column' }));
+  const top = new Group({ layout: 'row', h: 5 });
+  const a = new Button({ label: 'A', flex: 1 }), b = new Button({ label: 'B', flex: 1 });
+  top.add(a, b);
+  const c = new Button({ label: 'C', flex: 1 });
+  g.add(top, c);
+  s.compose();
+  const hot = s.theme.color('borderHot'), plain = s.theme.color('border');
+  s.pointerMove(2, 2); s.compose();
+  // A is 8 wide, 5 tall: its right edge (x=7) and bottom edge (y=4) are shared with B and C.
+  assertEqual(s.surface.getCell(7, 2).fg, hot);   // right edge shared with B
+  assertEqual(s.surface.getCell(3, 4).fg, hot);   // bottom edge shared with C
+  assertEqual(s.surface.getCell(14, 2).fg, plain); // B's own far edge stays plain
+});
+
 runner.test('Group: three flexible columns + a column stack form a grid with ┼', () => {
   const s = headless(30, 9);
   const outer = s.add(new Group({ x: 0, y: 0, w: 25, h: 9, layout: 'column' }));

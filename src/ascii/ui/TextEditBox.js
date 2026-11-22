@@ -216,6 +216,7 @@ export class TextEditBox extends Box {
   }
 
   borderColorResolved() { return this.theme.color(this.focused ? 'borderHot' : (this._borderColor ?? 'border')); }
+  borderHot() { return !!this.focused; }
 
   // ---------------------------------------------------------------- painting
   /**

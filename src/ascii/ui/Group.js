@@ -64,12 +64,15 @@ export class Group extends Element {
       }
       if (typeof child.borderCells !== 'function') continue;
       const col = child.borderColorResolved();
+      const hot = typeof child.borderHot === 'function' && child.borderHot();
       for (const c of child.borderCells()) {
         const X = bx + child.x + c.x, Y = by + child.y + c.y;
         const key = Y * 65536 + X;
         let e = cells.get(key);
-        if (!e) { e = { X, Y, mask: 0, count: 0, rounded: undefined, ch: null, col }; cells.set(key, e); }
-        e.mask |= c.mask; e.count++; e.col = col;
+        if (!e) { e = { X, Y, mask: 0, count: 0, rounded: undefined, ch: null, col, hot }; cells.set(key, e); }
+        e.mask |= c.mask; e.count++;
+        // a highlighted edge keeps its colour even where a later (lower / right) sibling shares the cell
+        if (hot || !e.hot) { e.col = col; e.hot = hot; }
         if (c.rounded !== undefined) e.rounded = c.rounded;
         if (c.ch) e.ch = c.ch;
       }

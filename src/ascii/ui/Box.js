@@ -95,6 +95,8 @@ export class Box extends Element {
   fgColor() { return this.theme.color(this._fg ?? 'fg'); }
   bgColor() { return this.theme.color(this._bg ?? 'panel'); }
   borderColorResolved() { return this.theme.color(this._borderColor ?? 'border'); }
+  /** True when the border is highlighted (hover/focus/pressed). In a connected Group, hot edges win over neighbours' plain edges on shared cells. */
+  borderHot() { return false; }
   titleColorResolved() { return this.theme.color(this._titleColor ?? 'bright'); }
 
   /** Border cells: [{x,y,mask} | {x,y,ch}] (cell coords relative to this box). */
