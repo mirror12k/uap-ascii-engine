@@ -131,6 +131,11 @@ runner.test('Group: a hovered button keeps its highlighted edges next to buttons
   assertEqual(s.surface.getCell(7, 2).fg, hot);   // right edge shared with B
   assertEqual(s.surface.getCell(3, 4).fg, hot);   // bottom edge shared with C
   assertEqual(s.surface.getCell(14, 2).fg, plain); // B's own far edge stays plain
+  // the hover fill must reach the shared edge cells too, not stop short where neighbours were painted
+  const fill = s.surface.getCell(3, 2).bg;
+  assertEqual(s.surface.getCell(7, 2).bg, fill);
+  assertEqual(s.surface.getCell(3, 4).bg, fill);
+  assertEqual(s.surface.getCell(8, 2).bg === fill, false); // B interior unaffected
 });
 
 runner.test('Group: three flexible columns + a column stack form a grid with ┼', () => {

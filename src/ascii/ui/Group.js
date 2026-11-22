@@ -72,7 +72,7 @@ export class Group extends Element {
         if (!e) { e = { X, Y, mask: 0, count: 0, rounded: undefined, ch: null, col, hot }; cells.set(key, e); }
         e.mask |= c.mask; e.count++;
         // a highlighted edge keeps its colour even where a later (lower / right) sibling shares the cell
-        if (hot || !e.hot) { e.col = col; e.hot = hot; }
+        if (hot || !e.hot) { e.col = col; e.hot = hot; e.bg = hot ? child.bgColor() : undefined; }
         if (c.rounded !== undefined) e.rounded = c.rounded;
         if (c.ch) e.ch = c.ch;
       }
@@ -89,8 +89,10 @@ export class Group extends Element {
       // keep titles that were drawn into the top border row
       const cur = target.data[target.index(e.X, e.Y) + 2] & 0xffff;
       if (cur !== 0 && cur !== 32 && cur < LINE_BASE && !(cur >= 0xb3 && cur <= 0xda)) continue;
-      let st = styles.get(e.col);
-      if (!st) styles.set(e.col, st = new Style({ fg: e.col }));
+      // a highlighted box also keeps its highlight fill on shared edge cells (siblings painted later would cover it)
+      const key = e.bg ? e.col + ':' + e.bg : e.col;
+      let st = styles.get(key);
+      if (!st) styles.set(key, st = new Style(e.bg ? { fg: e.col, bg: e.bg } : { fg: e.col }));
       if (e.ch) target.put(e.X, e.Y, e.ch, st);
       else if (e.count === 1 && e.rounded !== undefined) target.put(e.X, e.Y, ROUNDED_BASE + e.rounded, st);
       else if (e.mask) target.put(e.X, e.Y, LINE_BASE + e.mask, st);
