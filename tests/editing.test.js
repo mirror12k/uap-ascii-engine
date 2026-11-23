@@ -259,3 +259,110 @@ runner.test('changing the highlighter or calling refresh() repaints', () => {
   s.compose(); assert(!s.dirty);
   ta.refresh(); assert(s.dirty);
 });
+
+// ------------------------------------------------------------------ block indent (Tab / Shift+Tab)
+runner.test('Tab with several lines selected indents them all (selection kept); Shift+Tab un-indents; one line still inserts spaces', () => {
+  const { s, ta } = area('one\ntwo\nthree\nfour', { tabSize: 4 });
+  ta.select(0, 1, 2, 2);                                   // "ne\ntwo\nth"
+  s.keyDown('Tab');
+  assertEqual(ta.value, '    one\n    two\n    three\nfour');
+  assertEqual(sel(ta), 'ne\n    two\n    th');             // still the same text selected
+  s.keyDown('Tab'); assertEqual(ta.value, '        one\n        two\n        three\nfour');
+  s.keyDown('Tab', shift); assertEqual(ta.value, '    one\n    two\n    three\nfour');
+  assertEqual(sel(ta), 'ne\n    two\n    th');
+  s.keyDown('Tab', shift); s.keyDown('Tab', shift);        // already flush left: nothing more to remove
+  assertEqual(ta.value, 'one\ntwo\nthree\nfour');
+  assertEqual(sel(ta), 'ne\ntwo\nth');
+  // a selection that ends at column 0 of the next line does not touch that line
+  ta.select(0, 0, 2, 0); s.keyDown('Tab');
+  assertEqual(ta.value, '    one\n    two\nthree\nfour');
+  // blank lines stay blank, partial indents are removed up to the tab size, tab characters count as one level
+  ta.value = 'a\n\n  b\n\tc'; ta.select(0, 0, 3, 1);
+  s.keyDown('Tab'); assertEqual(ta.value, '    a\n\n      b\n    \tc');
+  s.keyDown('Tab', shift); assertEqual(ta.value, 'a\n\n  b\n\tc');
+  s.keyDown('Tab', shift); assertEqual(ta.value, 'a\n\nb\nc');   // (less than a full tab of spaces goes too; a tab character is one level)
+  // one line (or no selection): Tab inserts spaces as before, Shift+Tab is not eaten (focus navigation)
+  ta.value = 'ab'; ta.setCursor(0, 1); s.keyDown('Tab'); assertEqual(ta.value, 'a   b');
+  ta.select(0, 0, 0, 2); s.keyDown('Tab'); assertEqual(ta.value, '    b');
+  s.keyDown('Tab', shift); assertEqual(ta.value, '    b');                  // plain Shift+Tab is left to focus navigation
+});
+
+runner.test('Tab / Shift+Tab block indent is one undo-able edit event and respects readOnly and tabSize', () => {
+  const { s, ta } = area('a\nb', { tabSize: 2 });
+  let inputs = 0; ta.on('input', () => inputs++);
+  ta.selectAll(); s.keyDown('Tab');
+  assertEqual(ta.value, '  a\n  b'); assertEqual(inputs, 1);
+  s.keyDown('Tab', shift); assertEqual(ta.value, 'a\nb'); assertEqual(inputs, 2);
+  s.keyDown('Tab', shift); assertEqual(inputs, 2);          // nothing to remove: no edit event
+  ta.readOnly = true; s.keyDown('Tab'); assertEqual(ta.value, 'a\nb');
+});
+
+// ------------------------------------------------------------------ caret blink
+runner.test('the caret stays solid while typing or moving and only blinks after a pause', () => {
+  const { s, ta } = area('hello');
+  const caretOn = (t) => { s.time = t; ta.update(); return ta._caretOn; };
+  s.time = 10; s.keyDown('ArrowRight');                      // activity at t = 10
+  assert(caretOn(10.0)); assert(caretOn(10.3)); assert(caretOn(10.6));
+  assert(caretOn(10.7));                                      // would be "off" in the blink cycle (10.5-11) but is still held
+  ta.insertText('x');                                         // typing renews the hold
+  assert(caretOn(10.9)); assert(caretOn(11.4));
+  const seen = new Set();
+  for (let t = 12; t < 14; t += 0.25) seen.add(caretOn(t));
+  assertEqual(seen.size, 2);                                  // idle: it blinks again (on and off)
+  s.time = 20; s.keyDown('ArrowLeft'); assert(caretOn(20.2) && caretOn(20.6));   // moving holds it as well
+  s.time = 30; s.pointerDown(2 + 1, 1); assert(caretOn(30.0) && caretOn(30.7));   // so does clicking
+});
+
+// ------------------------------------------------------------------ double-click + drag selects whole words
+runner.test('double-click and drag selects word by word (both directions, across lines); triple-click drag selects lines', () => {
+  const { s, ta } = area('alpha beta gamma delta\nsecond line here\nthird');
+  let t = 1000; s.now = () => t;
+  const x = (c) => 2 + c;
+  s.click(x(7), 1); t += 100; s.pointerDown(x(7), 1);
+  assertEqual(sel(ta), 'beta');
+  s.pointerMove(x(14), 1); assertEqual(sel(ta), 'beta gamma');          // dragging into the middle of "gamma" takes the whole word
+  s.pointerMove(x(20), 1); assertEqual(sel(ta), 'beta gamma delta');
+  s.pointerMove(x(2), 1); assertEqual(sel(ta), 'alpha beta');           // back past the start: whole words on the left
+  s.pointerMove(x(8), 2); assertEqual(sel(ta), 'beta gamma delta\nsecond line');
+  s.pointerMove(x(7), 1); assertEqual(sel(ta), 'beta');
+  s.pointerUp(x(7), 1);
+  // a plain drag is unchanged: character by character
+  t += 2000; s.pointerDown(x(2), 1); s.pointerMove(x(9), 1); assertEqual(sel(ta), 'pha bet'); s.pointerUp(x(9), 1);
+  // triple-click and drag: whole lines
+  t += 2000; s.click(x(3), 2); t += 100; s.click(x(3), 2); t += 100; s.pointerDown(x(3), 2);
+  assertEqual(sel(ta), 'second line here\n');
+  s.pointerMove(x(2), 3); assertEqual(sel(ta), 'second line here\nthird');
+  s.pointerMove(x(2), 1); assertEqual(sel(ta), 'alpha beta gamma delta\nsecond line here\n');
+  s.pointerUp(x(2), 1);
+});
+
+// ------------------------------------------------------------------ copy / cut the caret's line
+runner.test('Ctrl+C / Ctrl+X with no selection copy / cut the caret line; paste puts a copied line back as a whole line', () => {
+  const { s, ta } = area('first\nsecond\nthird');
+  ta.setCursor(1, 3);
+  s.keyDown('c', ctrl);
+  assertEqual(clipboard.text, 'second\n');
+  assertEqual(ta.value, 'first\nsecond\nthird');                          // copy changes nothing
+  ta.setCursor(2, 2); s.keyDown('v', { ctrl: true });                       // (not native: pastes through the in-app clipboard)
+  assertEqual(ta.value, 'first\nsecond\nsecond\nthird');                   // inserted as a whole line above the caret line
+  assertEqual(`${ta.row},${ta.col}`, '3,2');                               // the caret stays on its own line
+  ta.setCursor(0, 2); s.keyDown('x', ctrl);                                // cut the first line
+  assertEqual(clipboard.text, 'first\n'); assertEqual(ta.value, 'second\nsecond\nthird'); assertEqual(`${ta.row},${ta.col}`, '0,2');
+  ta.setCursor(2, 1); s.keyDown('x', ctrl); assertEqual(ta.value, 'second\nsecond'); assertEqual(ta.row, 1);   // the last line
+  ta.setCursor(0, 0); s.keyDown('x', ctrl); s.keyDown('x', ctrl);
+  assertEqual(ta.value, ''); assertEqual(clipboard.text, 'second\n');
+  // a real selection still wins, and does not paste as a line
+  ta.value = 'abc def'; ta.select(0, 0, 0, 3); s.keyDown('c', ctrl); assertEqual(clipboard.text, 'abc');
+  ta.setCursor(0, 7); s.keyDown('v', { ctrl: true }); assertEqual(ta.value, 'abc defabc');
+  ta.select(0, 0, 0, 3); s.keyDown('x', meta); assertEqual(ta.value, ' defabc');
+  // a pasted line replaces a selection normally; a text copied elsewhere is never treated as a line
+  clipboard.copy('plain'); ta.setCursor(0, 1); s.keyDown('v', { ctrl: true }); assertEqual(ta.value, ' plaindefabc');
+  // read-only boxes copy but do not cut; TextInput copies / cuts its whole value
+  const ro = area('keep\nme', { readOnly: true }); ro.ta.setCursor(0, 0); ro.s.keyDown('x', ctrl);
+  assertEqual(ro.ta.value, 'keep\nme'); assertEqual(clipboard.text, 'keep\n');
+  const s2 = headless(30, 5); const inp = s2.add(new TextInput({ w: 20, value: 'single line' })); inp.focus();
+  s2.keyDown('c', ctrl); assertEqual(clipboard.text, 'single line');
+  s2.keyDown('x', ctrl); assertEqual(inp.value, ''); assertEqual(clipboard.text, 'single line');
+  s2.keyDown('v', { ctrl: true }); assertEqual(inp.value, 'single line');
+  inp.value = ''; clipboard.copy('zzz'); s2.keyDown('c', ctrl); assertEqual(clipboard.text, 'zzz');         // nothing to copy: clipboard untouched
+});

@@ -57,16 +57,27 @@ export class TextArea extends TextEditBox {
     return true;
   }
 
+  /**
+   * Tab: insert spaces to the next tab stop; with several lines selected indent them all instead (the selection stays).
+   * Shift+Tab with several lines selected un-indents them; otherwise it keeps moving the focus back.
+   */
   keyExtra(ev) {
-    if (ev.key === 'Tab' && !ev.shift && !ev.ctrl && !ev.meta && !ev.alt) {
-      ev.preventDefault();
-      if (!this.readOnly) {
-        const col = this.model.col;
-        this.insertText(' '.repeat(this.tabSize - (col % this.tabSize)));
-      }
-      return true;
+    if (ev.key !== 'Tab' || ev.ctrl || ev.meta || ev.alt) return false;
+    const sel = this.model.selection();
+    const multi = !!sel && sel.sr !== sel.er;
+    if (ev.shift && !multi) return false;          // (plain Shift+Tab: focus navigation)
+    ev.preventDefault();
+    if (this.readOnly) return true;
+    const m = this.model;
+    const [r0, r1] = m.indentRows();
+    if (ev.shift) {
+      if (m.outdentLines(r0, r1, this.tabSize)) this._edited(); else this._moved();
+    } else if (multi) {
+      if (m.indentLines(r0, r1, this.tabSize)) this._edited(); else this._moved();
+    } else {
+      this.insertText(' '.repeat(this.tabSize - (m.col % this.tabSize)));
     }
-    return false;
+    return true;
   }
 
   handle(type, ev) {

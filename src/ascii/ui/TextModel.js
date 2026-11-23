@@ -79,6 +79,19 @@ export class TextModel {
     else this.select(row, 0, row, this.lines[row].length);
   }
 
+  /** Double-click-drag: select whole words from the initial word `init` ({row, sc, ec}) to the word at (row, col). */
+  extendWords(init, row, col) {
+    const [ws, we] = this.wordRange(row, col);
+    const before = row < init.row || (row === init.row && col < init.sc);
+    if (before) this.select(init.row, init.ec, row, ws); else this.select(init.row, init.sc, row, we);
+  }
+  /** Triple-click-drag: select whole lines from `initRow` to `row`. */
+  extendLines(initRow, row) {
+    const last = this.lines.length - 1;
+    if (!this.multiline) { this.selectAll(); return; }
+    if (row < initRow) this.select(initRow < last ? initRow + 1 : initRow, initRow < last ? 0 : this.lines[initRow].length, row, 0);
+    else this.select(initRow, 0, row < last ? row + 1 : row, row < last ? 0 : this.lines[row].length);
+  }
   offsetOf(row, col) { let o = 0; for (let r = 0; r < row; r++) o += this.lines[r].length + 1; return o + col; }
   posOf(offset) {
     let r = 0;
@@ -190,6 +203,50 @@ export class TextModel {
       this.col = last.length;
     }
     this.wantCol = this.col;
+    return true;
+  }
+
+  // ---------------------------------------------------------------- block indent (Tab / Shift+Tab on several lines)
+  /**
+   * The rows a Tab / Shift+Tab applies to: every row the selection touches (a selection that ends at column 0 of a row does
+   * not include that row), or just the caret row when there is no selection.
+   */
+  indentRows() {
+    const s = this.selection();
+    if (!s) return [this.row, this.row];
+    return [s.sr, s.er > s.sr && s.ec === 0 ? s.er - 1 : s.er];
+  }
+  /** Indent rows r0..r1 by `unit` spaces (blank rows stay blank); the caret and selection keep covering the same text. */
+  indentLines(r0, r1, unit) {
+    const pad = ' '.repeat(unit);
+    const grown = {};
+    for (let r = r0; r <= r1; r++) if (this.lines[r].length) { this.lines[r] = pad + this.lines[r]; grown[r] = true; }
+    const move = (p) => { if (grown[p.row]) p.col += unit; };
+    move(this); if (this.anchor) move(this.anchor);
+    this.wantCol = this.col;
+    return Object.keys(grown).length > 0;
+  }
+  /** Remove up to `unit` leading spaces (or one tab) from rows r0..r1. Returns true when something was removed. */
+  outdentLines(r0, r1, unit) {
+    const removed = {};
+    for (let r = r0; r <= r1; r++) {
+      const line = this.lines[r];
+      let n = 0;
+      if (line[0] === '\t') n = 1; else while (n < unit && line[n] === ' ') n++;
+      if (n) { this.lines[r] = line.slice(n); removed[r] = n; }
+    }
+    const move = (p) => { if (removed[p.row]) p.col = Math.max(0, p.col - removed[p.row]); };
+    move(this); if (this.anchor) move(this.anchor);
+    this.wantCol = this.col;
+    return Object.keys(removed).length > 0;
+  }
+  /** Remove a whole row and its line break; the caret keeps its column on the row that moves up into its place. */
+  deleteLine(row = this.row) {
+    this.anchor = null;
+    if (this.lines.length === 1) { const had = this.lines[0] !== ''; this.lines[0] = ''; this.row = 0; this.col = 0; this.wantCol = 0; return had; }
+    this.lines.splice(row, 1);
+    this.row = Math.min(row, this.lines.length - 1);
+    this.col = Math.min(this.wantCol, this.lines[this.row].length);
     return true;
   }
   newline(autoIndent = true) {

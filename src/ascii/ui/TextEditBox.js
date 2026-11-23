@@ -18,8 +18,11 @@ import { clipboard } from './clipboard.js';
  * Shortcuts: Shift+arrows select; Ctrl/Cmd+A all, C copy, X cut, V paste, D select word (again: next occurrence);
  * Alt/Ctrl+Left/Right jump words; Cmd+Up/Down document start/end, Cmd+Left/Right line start/end;
  * Home/End (Ctrl: document), Alt/Ctrl+Backspace/Delete delete words, Cmd+Backspace deletes to line start.
- * Mouse: click, Shift+click, drag, double-click word, triple-click line.
+ * Ctrl/Cmd+C and X with no selection copy / cut the caret's line (paste puts it back as a whole line).
+ * Mouse: click, Shift+click, drag, double-click word (drag: word by word), triple-click line (drag: line by line).
  */
+const CARET_HOLD = 0.8;   // seconds the caret stays solid after typing / moving
+
 export class TextEditBox extends Box {
   constructor(o = {}, { multiline = true } = {}) {
     super({ padding: [1, 0], bg: 'panel2', ...o });
@@ -32,6 +35,7 @@ export class TextEditBox extends Box {
     this._marks = [];
     this._markId = 0;
     this._caretOn = false;
+    this._caretHold = 0;
     this._dragging = false;
     this._valueAtFocus = this.model.text;
     this._lastSel = '';
@@ -75,10 +79,44 @@ export class TextEditBox extends Box {
   /** Hook: filter/limit text before it is inserted. */
   sanitize(text) { return text; }
 
-  copy() { const t = this.model.selectedText(); if (t) clipboard.copy(t); return t; }
-  cut() { const t = this.copy(); if (t && !this.readOnly && this.model.deleteSelection()) this._edited(); return t; }
-  paste(text = clipboard.text) { return this.insertText(text); }
-
+  /**
+   * Copy the selection; with no selection copy the caret's line (a text area copies it with its line break, so pasting it back
+   * inserts a whole line above the caret's line, like most editors). Returns the copied text.
+   */
+  copy() {
+    let t = this.model.selectedText();
+    if (t) this._lineCopy = null;
+    else {
+      const line = this.model.lines[this.model.row];
+      t = this.model.multiline ? `${line}\n` : line;
+      this._lineCopy = t || null;
+    }
+    if (t) clipboard.copy(t);
+    return t;
+  }
+  /** Cut the selection; with no selection cut the caret's whole line. */
+  cut() {
+    const had = this.model.hasSelection;
+    const t = this.copy();
+    if (!t || this.readOnly) return t;
+    if (had) { if (this.model.deleteSelection()) this._edited(); }
+    else if (this.model.multiline ? this.model.deleteLine() : (this.model.setText(''), true)) this._edited();
+    return t;
+  }
+  paste(text = clipboard.text) { return this._pasteText(text); }
+  /**
+   * Insert pasted text. Text that was copied as a whole line (copy with no selection) goes in as a whole line above the
+   * caret's line when nothing is selected, and the caret stays where it was in its own line.
+   */
+  _pasteText(text) {
+    const m = this.model;
+    const asLine = m.multiline && this._lineCopy && text === this._lineCopy && !m.hasSelection;
+    const col = m.col;
+    if (asLine) m.setCursor(m.row, 0);
+    const done = this.insertText(text);
+    if (asLine) m.setCursor(m.row, col);
+    return done;
+  }
   // ---------------------------------------------------------------- colouring API
   get highlight() { return this._highlight; }
   set highlight(fn) { this._highlight = fn || null; this.invalidate(); }
@@ -117,7 +155,8 @@ export class TextEditBox extends Box {
   }
 
   // ---------------------------------------------------------------- events
-  _caretVisible() { this._caretOn = true; }
+  /** Show the caret solid; it only blinks after a pause with no typing or caret movement (so it is easy to find while working). */
+  _caretVisible() { this._caretOn = true; this._caretHold = (this.screen ? this.screen.time : 0) + CARET_HOLD; }
   _edited() { this._caretVisible(); this.ensureCursorVisible(); this.invalidate(); this.emit('input', { value: this.model.text }); this._announceSelection(); }
   _moved() { this._caretVisible(); this.ensureCursorVisible(); this.invalidate(); this._announceSelection(); }
   _announceSelection() {
@@ -139,13 +178,15 @@ export class TextEditBox extends Box {
     super.handle(type, ev);
     const m = this.model;
     switch (type) {
-      case 'text': if (!this.readOnly) this.insertText(ev.text); ev.preventDefault(); break;
+      case 'text': if (!this.readOnly) this._pasteText(ev.text); ev.preventDefault(); break;
       case 'keydown': this._key(ev); break;
       case 'mousedown': {
         if (ev.button !== 0) break;
         const p = this.posFromLocal(ev.localX, ev.localY);
         const d = ev.detail || 1;
+        const wr = m.wordRange(p.row, p.col);
         this._dragMode = d;
+        this._dragInit = { row: p.row, sc: wr[0], ec: wr[1] };   // the first word or line: a drag grows the selection from it
         if (d === 2) m.selectWord(p.row, p.col);
         else if (d >= 3) m.selectLine(p.row);
         else m.setCursor(p.row, p.col, { extend: ev.shift });
@@ -154,9 +195,11 @@ export class TextEditBox extends Box {
         break;
       }
       case 'mousemove':
-        if (this._dragging && this._dragMode === 1) {
+        if (this._dragging) {
           const p = this.posFromLocal(ev.localX, ev.localY);
-          m.setCursor(p.row, p.col, { extend: true });
+          if (this._dragMode === 1) m.setCursor(p.row, p.col, { extend: true });
+          else if (this._dragMode === 2) m.extendWords(this._dragInit, p.row, p.col);      // double-click + drag: word by word
+          else m.extendLines(this._dragInit.row, p.row);                                     // triple-click + drag: line by line
           this._moved();
         }
         break;
@@ -211,7 +254,7 @@ export class TextEditBox extends Box {
   update() {
     const s = this.screen;
     if (!s || !this.focused) return;
-    const on = Math.floor(s.time * 2) % 2 === 0;
+    const on = s.time < this._caretHold || Math.floor(s.time * 2) % 2 === 0;
     if (on !== this._caretOn) { this._caretOn = on; this.invalidate(); }
   }
 
